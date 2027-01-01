@@ -24,16 +24,16 @@ function getProviders(): ProviderConfig[] {
       model: "gemini-3.5-flash-lite",
     },
     {
-      name: "requesty",
-      url: "https://router.requesty.ai/v1/chat/completions",
-      key: process.env.REQUESTY_API_KEY,
-      model: "openai/gpt-4o-mini", // Apne Requesty dashboard ke hisaab se free/preferred model id set karein
-    },
-    {
       name: "openrouter",
       url: "https://openrouter.ai/api/v1/chat/completions",
       key: process.env.OPENROUTER_API_KEY,
       model: "openrouter/free",
+    },
+    {
+      name: "requesty",
+      url: "https://router.requesty.ai/v1/chat/completions",
+      key: process.env.REQUESTY_API_KEY,
+      model: "nemotron-3.5-lightning-30b-a3b",
     },
     {
       name: "cloudflare",
@@ -41,7 +41,7 @@ function getProviders(): ProviderConfig[] {
         ? `https://api.cloudflare.com/client/v4/accounts/${cfAccountId}/ai/v1/chat/completions`
         : "",
       key: process.env.CLOUDFLARE_API_TOKEN,
-      model: "@cf/meta/llama-3.1-8b-instruct",
+      model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
     },
   ];
 }
@@ -57,6 +57,12 @@ async function callProvider(
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${p.key}`,
+      ...(p.name === "openrouter"
+        ? {
+            "HTTP-Referer": process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000",
+            "X-Title": "Interview Copilot",
+          }
+        : {}),
     },
     body: JSON.stringify({
       model: p.model,
@@ -64,12 +70,12 @@ async function callProvider(
         {
           role: "system",
           content:
-            "You are an expert interview copilot. Give crisp, short, bullet-point answers.",
+            "You are a live interview copilot. Give crisp, direct answers in 4-5 short bullet points. Avoid markdown tables and filler intros.",
         },
         { role: "user", content: `Context: ${context}\nQuestion: ${question}` },
       ],
       temperature: 0.3,
-      max_tokens: 300,
+      max_tokens: 500,
     }),
   });
 
@@ -97,7 +103,6 @@ export async function POST(req: Request) {
     );
   }
 
-  // Compare mode: sabhi providers ko parallel call karke latency & quality compare karein
   if (compare) {
     const settled = await Promise.allSettled(
       providers.map((p) => callProvider(p, question, context))
@@ -116,7 +121,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ mode: "compare", results });
   }
 
-  // Failover mode: default interview use ke liye
   for (const p of providers) {
     try {
       const result = await callProvider(p, question, context);
